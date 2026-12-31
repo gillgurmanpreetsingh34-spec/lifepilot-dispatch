@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LifePilot Dispatch</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0f1235">
+<meta name="description" content="LifePilot Dispatch — manage dispatch jobs, drivers, vehicles and deliveries.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LifePilot">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f5f5fb;--card:#fff;--text:#12142e;--muted:#676b8c;--line:#e2e2f0;--grad:linear-gradient(135deg,#5b21b6,#9333ea)}
+[data-theme=dark]{--bg:#090b20;--card:#13163a;--text:#f0f0fa;--muted:#a0a4c8;--line:#2c305e;color-scheme:dark}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+nav{position:sticky;top:0;z-index:2;display:flex;gap:6px;align-items:center;overflow-x:auto;padding:12px 16px;background:#0f1235;white-space:nowrap}
+nav b{color:#fff;margin-right:14px;font-size:17px}
+button,input,select,.btn{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;text-decoration:none;cursor:pointer;min-width:0}
+nav button{background:none;border:0;color:#c3c6e8}
+nav button.on,.pri{background:var(--grad);color:#fff;border:0;font-weight:600}
+main{max-width:1500px;margin:auto;padding:20px 16px}
+h1{font-size:23px;margin:12px 0}h3{font-size:15px;margin-bottom:8px}small{color:var(--muted)}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 6px 20px #1b1b5a0d;overflow-wrap:anywhere}
+.grid{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));align-items:start}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:12px;overflow-x:auto;align-items:start;margin-top:12px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.tag{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--line);color:var(--text)}.hot{background:#c81e45;color:#fff}
+.kpi{font-size:28px;font-weight:800}
+dialog{margin:auto;border:0;border-radius:18px;padding:22px;width:min(420px,94vw);background:var(--card);color:var(--text)}dialog::backdrop{background:#080a2099}
+form{display:grid;gap:9px}label{display:grid;gap:2px;font-size:13px}
+canvas,img{background:#fff;border-radius:10px}canvas{width:100%;border:1px dashed #777;touch-action:none}img{max-width:160px}
+#toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:16px;right:16px;margin:auto;max-width:420px;background:#0f1235;color:#fff;padding:12px 16px;border-radius:12px;z-index:9}
+html{min-height:100%;-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
+nav{padding-top:max(12px,env(safe-area-inset-top));scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+nav button,button,.btn{min-height:42px;touch-action:manipulation}
+input,select,textarea{font-size:16px;min-height:42px}
+.board{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.card{min-width:0}
+dialog{max-height:calc(100dvh - 32px);overflow-y:auto}
+@media(max-width:640px){
+ main{padding:14px 12px}
+ nav{gap:4px;padding-left:12px;padding-right:12px}
+ nav b{font-size:15px;margin-right:6px}
+ nav button{padding:8px 10px;font-size:14px}
+ h1{font-size:21px}
+ .head{align-items:flex-start}
+ .head>input{max-width:48%}
+ .grid{grid-template-columns:minmax(0,1fr)}
+ .board{grid-auto-columns:minmax(82vw,1fr)}
+ .acts{gap:8px}
+ .acts button,.acts .btn{flex:1 1 auto;text-align:center}
+ .kpi{font-size:25px}
+ dialog{width:calc(100vw - 24px);padding:18px}
+}
+@media(display-mode:standalone){nav{position:sticky}}
+</style>
+</head>
+<body>
+<nav></nav><main></main><dialog></dialog><div id="toast" role="alert" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL='', SUPABASE_KEY='';
+const TABLE='dispatch_items';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=(n=0)=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('en-CA')};
+const stamp=()=>day()+' '+new Date().toTimeString().slice(0,5);
+const money=n=>'$'+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const sum=a=>a.reduce((s,i)=>s+ +i.amount,0);
+const sb=SUPABASE_URL?supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
+let items=[],user={role:'dispatcher'},page='Overview',query='',date=day(),installer;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if(items.length&&!$('nav').hidden)render()});
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream;
+const isStandalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const of=k=>items.filter(i=>i.kind===k),get=id=>items.find(i=>i.id===id);
+const ref=j=>'J-'+j.id.slice(0,5).toUpperCase();
+const active=j=>!['Delivered','Cancelled'].includes(j.status);
+const byTime=(a,b)=>(a.date+a.time).localeCompare(b.date+b.time);
+const STATUS=['New','Assigned','Accepted','Picked up','Delivered','Issue','Cancelled'];
+const NEXT={Assigned:['Accepted','Accept job'],Accepted:['Picked up','Mark picked up'],'Picked up':['Delivered','Complete delivery']};
+let memory;
+const persist=()=>{if(sb)return;memory=items;try{localStorage.setItem('dispatch',JSON.stringify(items))}catch{}};
+const saved=()=>{try{return JSON.parse(localStorage.getItem('dispatch'))}catch{return memory}};
+const seed=()=>[
+{id:'d1',kind:'driver',name:'Sam Lee',email:'sam@example.com',phone:'+15555550101',licence:day(20),duty:'On duty'},
+{id:'d2',kind:'driver',name:'Priya Gill',email:'priya@example.com',phone:'+15555550102',licence:day(400),duty:'On duty'},
+{id:'v1',kind:'vehicle',name:'Unit 12',plate:'DEMO12',type:'Box truck',insurance:day(200),service:day(10)},
+{id:'c1',kind:'customer',name:'Valley Foods',phone:'+15555550199',address:'45 Market St'},
+{id:'a1001',kind:'job',status:'New',priority:'Urgent',pickup:'12 Depot Rd',dropoff:'45 Market St',date:day(),time:'13:00',customer:'c1',customerName:'Valley Foods',load:'4 pallets',rate:'280'},
+{id:'b1002',kind:'job',status:'Assigned',pickup:'Warehouse A',dropoff:'9 Harbour Way',date:day(),time:'10:00',driver:'d1',vehicle:'v1',unit:'Unit 12',rate:'190'},
+{id:'c1003',kind:'job',status:'Delivered',pickup:'Rail yard',dropoff:'300 Mill Ave',date:day(),time:'08:00',driver:'d2',customer:'c1',customerName:'Valley Foods',rate:'450',pod:'J. Chen',times:{Delivered:day()+' 09:40'}}];
+async function fetchAll(){if(!sb)return saved()||seed()}
+async function save(it,changes={}){
+ let n={...it,...changes};
+ if(n.kind==='job'){
+  n.status??='New';
+  if('driver'in changes&&changes.driver!==it.driver&&NEXT[n.status])n.status='Assigned';
+  if(n.driver&&n.status==='New')n.status='Assigned';
+  if(!n.driver&&NEXT[n.status])n.status='New';
+  if('customer'in changes)n.customerName=get(n.customer)?.name||'';
+  if('vehicle'in changes)n.unit=get(n.vehicle)?.name||'';
+ }
+ if(n.kind==='driver')n.email=n.email.trim().toLowerCase();
+ if(!n.id)n.id=crypto.randomUUID();
+ const i=items.findIndex(x=>x.id===n.id);i<0?items.push(n):items[i]=n;
+ persist();render();return n;
+}
+async function remove(id){const kind=get(id).kind;items=items.filter(i=>i.id!==id);if(kind==='driver')for(const j of of('job').filter(j=>j.driver===id))await save(j,j.status==='Delivered'?{}:{driver:''});persist();render()}
+async function driverSave(j,patch){Object.assign(j,patch);persist();render()}
+const FIELDS={
+ job:[['customer','Customer','customer'],['pickup','Pickup address','text',1],['dropoff','Drop-off address','text',1],['date','Pickup date','date',1],['time','Pickup time','time',1],['load','Load'],['priority','Priority',['Normal','Urgent']],['driver','Driver','driver'],['vehicle','Vehicle','vehicle'],['rate','Rate ($)','number'],['notes','Notes for driver']],
+ driver:[['name','Name','text',1],['email','Driver’s login email','email',1],['phone','Phone','tel'],['licence','Licence expiry','date'],['duty','Duty',['On duty','Off duty']]],
+ vehicle:[['name','Unit number','text',1],['plate','Plate'],['type','Type',['Van','Box truck','Tractor','Trailer','Flatbed','Reefer']],['insurance','Insurance expiry','date'],['service','Next service','date']],
+ customer:[['name','Name','text',1],['phone','Phone','tel'],['email','Email','email'],['address','Address']]
+};
+function openDialog(html,onSave){
+ const d=$('dialog');
+ d.innerHTML=`<form>${html}<small class="err"></small><button class="pri">Save</button><button type="button" data-act="close">Cancel</button></form>`;
+ d.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await onSave(Object.fromEntries(new FormData(e.target)));d.close()}catch(x){d.querySelector('.err').textContent=x.message;b.disabled=false}};
+ d.showModal();
+}
+function warnings(j){
+ const mins=t=>+t.slice(0,2)*60+ +t.slice(3);
+ const clash=of('job').some(o=>o.id!==j.id&&active(o)&&o.date===j.date&&Math.abs(mins(o.time)-mins(j.time))<60&&((j.driver&&o.driver===j.driver)||(j.vehicle&&o.vehicle===j.vehicle)));
+ const lic=get(j.driver)?.licence,ins=get(j.vehicle)?.insurance;
+ return[clash&&'driver or vehicle is double-booked',lic&&lic<j.date&&'driver’s licence is expired',ins&&ins<j.date&&'vehicle insurance is expired'].filter(Boolean).join(', ');
+}
+function edit(kind,id){
+ const it=get(id)||{kind};
+ openDialog(`<h3>${id?'Edit':'New'} ${kind}</h3>`+FIELDS[kind].map(([k,l,t='text',req])=>{
+  const v=it[k]??(k==='date'?day():'');
+  const opts=Array.isArray(t)?t.map(o=>[o,o]):['customer','driver','vehicle'].includes(t)?[['','None'],...of(t).map(o=>[o.id,o.name])]:null;
+  return `<label>${l}${opts?`<select name="${k}">${opts.map(([a,n])=>`<option value="${a}" ${a===v?'selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input name="${k}" type="${t}" value="${esc(v)}" ${t==='number'?'min="0" step="any"':''} ${req?'required':''}>`}</label>`;
+ }).join(''),async values=>{const job=await save(it,values),w=kind==='job'&&warnings(job);if(w)toast('Saved. Warning: '+w)});
+}
+function proofOfDelivery(j){
+ let drawn=false;
+ openDialog('<h3>Proof of delivery</h3><label>Received by<input name="pod" required></label><small>Signature</small><canvas width="320" height="130"></canvas>',({pod})=>driverSave(j,{status:'Delivered',pod,sig:drawn?c.toDataURL():'',times:{...j.times,Delivered:stamp()}}));
+ const c=$('canvas'),x=c.getContext('2d');
+ const at=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*320/r.width,(e.clientY-r.top)*130/r.height]};
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...at(e))};
+ c.onpointermove=e=>{if(e.buttons){x.lineTo(...at(e));x.stroke();drawn=true}};
+}
+function advance(j){const status=NEXT[j.status][0];return status==='Delivered'?proofOfDelivery(j):driverSave(j,{status,times:{...j.times,[status]:stamp()}})}
+const mine=()=>of('job').filter(j=>j.driver==='d1');
+async function locate(){
+ const jobs=mine().filter(active);if(!jobs.length)throw Error('You have no active jobs.');
+ const{coords}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,()=>no(Error('Allow location access to share it.'))));
+ const loc={lat:coords.latitude,lng:coords.longitude,at:stamp()};
+ for(const j of jobs)await driverSave(j,{loc});
+ toast('Location shared with dispatch');
+}
+function exportCsv(){
+ const rows=[['Ref','Date','Time','Status','Pickup','Drop-off','Customer','Driver','Rate'],...of('job').map(j=>[ref(j),j.date,j.time,j.status,j.pickup,j.dropoff,j.customerName,get(j.driver)?.name,j.rate])];
+ const cell=c=>`"${String(c??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(cell).join(',')).join('\n')],{type:'text/csv'}));a.download='jobs.csv';a.click();
+}
+const button=(act,label,id,cls='')=>`<button class="${cls}" data-act="${act}" data-id="${id}">${label}</button>`;
+const tools=x=>`<button data-act="edit" data-k="${x.kind}" data-id="${x.id}">Edit</button>${button('del','Delete',x.id)}`;
+const link=(href,label)=>`<a class="btn" href="${href}" target="_blank" rel="noopener">${label}</a>`;
+const list=(a,f,none)=>a.map(f).join('')||`<p><small>${none}</small></p>`;
+const head=(title,kind)=>`<div class="head"><h1>${title}</h1><button class="pri" data-act="new" data-k="${kind}">+ New ${kind}</button></div>`;
+function card(j){
+ const d=get(j.driver),c=get(j.customer),driver=user.role==='driver',enc=encodeURIComponent;
+ const info=`${ref(j)}: pick up at ${j.pickup} on ${j.date} at ${j.time}, deliver to ${j.dropoff}`;
+ return `<article class="card"><div class="head"><b>${ref(j)}</b><span class="tag ${j.priority==='Urgent'||j.status==='Issue'?'hot':''}">${j.priority==='Urgent'?'Urgent: ':''}${j.status}</span></div>
+<p>${esc(j.pickup)} → ${esc(j.dropoff)}</p>
+<small>${[j.date+' '+j.time,j.customerName,j.load,d?.name,j.unit,j.notes].filter(Boolean).map(esc).join('<br>')}</small>
+${j.pod?`<p>Received by ${esc(j.pod)}</p>`:''}${String(j.sig).startsWith('data:image/')?`<img src="${esc(j.sig)}" alt="Signature">`:''}
+<div class="acts">${link('https://www.google.com/maps/dir/?api=1&origin='+enc(j.pickup)+'&destination='+enc(j.dropoff),'Route')}
+${j.loc?link(`https://www.google.com/maps?q=${+j.loc.lat},${+j.loc.lng}`,'Seen '+esc(j.loc.at)):''}
+${NEXT[j.status]?button('next',NEXT[j.status][1],j.id,'pri')+(driver?button('issue','Report issue',j.id):''):''}
+${driver?'':[
+ d?.phone&&active(j)&&link(`sms:${esc(d.phone)}?&body=${enc(info)}`,'Text driver'),
+ c?.phone&&link(`sms:${esc(c.phone)}?&body=${enc(`Delivery ${ref(j)} status: ${j.status}`)}`,'Text customer'),
+ ['Issue','Cancelled'].includes(j.status)&&button('reopen','Reopen',j.id),
+ active(j)&&button('cancel','Cancel job',j.id),
+ j.status==='Delivered'&&!of('invoice').some(i=>i.job===j.id)&&button('invoice','Create invoice',j.id),
+ tools(j)].filter(Boolean).join('')}</div></article>`;
+}
+const directory=(title,kind,lines)=>head(title,kind)+`<div class="grid">${list(of(kind),x=>`<div class="card"><b>${esc(x.name)}</b><p><small>${lines(x).filter(Boolean).map(esc).join('<br>')}</small></p><div class="acts">${x.phone?link('tel:'+esc(x.phone),'Call'):''}${tools(x)}</div></div>`,`No ${title.toLowerCase()} yet.`)}</div>`;
+const views={
+ Overview(){
+  const jobs=of('job'),soon=day(30),kpi=(n,l)=>`<div class="card"><div class="kpi">${n}</div><small>${l}</small></div>`;
+  const alerts=[
+   ...jobs.filter(j=>active(j)&&j.date<day()).map(j=>ref(j)+' is overdue'),
+   ...jobs.filter(j=>j.status==='Issue').map(j=>ref(j)+' has a reported issue'),
+   ...of('driver').filter(d=>d.licence&&d.licence<=soon).map(d=>`${d.name}: licence expiry ${d.licence}`),
+   ...of('vehicle').filter(v=>v.insurance&&v.insurance<=soon).map(v=>`${v.name}: insurance expiry ${v.insurance}`),
+   ...of('vehicle').filter(v=>v.service&&v.service<=soon).map(v=>`${v.name}: service due ${v.service}`)];
+  return `<h1>${new Date().toDateString()}</h1><div class="grid">${kpi(jobs.filter(j=>j.status==='New').length,'Unassigned')}${kpi(jobs.filter(j=>NEXT[j.status]).length,'In progress')}${kpi(jobs.filter(j=>String(j.times?.Delivered).startsWith(day())).length,'Delivered today')}${kpi(money(sum(of('invoice').filter(i=>!i.paid))),'Unpaid invoices')}</div><div class="card"><h3>Needs attention</h3>${list(alerts,a=>`<p>${esc(a)}</p>`,'All clear.')}</div>${head('Today’s jobs','job')}<div class="grid">${list(jobs.filter(j=>j.date===day()).sort(byTime),card,'No jobs today.')}</div>`;
+ },
+ Board:()=>head('Dispatch board','job')+`<input id="q" placeholder="Search jobs" value="${esc(query)}"><div class="board">${STATUS.map(s=>{const l=of('job').filter(j=>j.status===s).sort(byTime);return `<section><h3>${s} (${l.length})</h3>${list(l,card,'No jobs')}</section>`}).join('')}</div>`,
+ Schedule:()=>`<div class="head"><h1>Driver schedule</h1><input type="date" id="date" value="${date}"></div><div class="grid">${of('driver').map(d=>`<div class="card"><h3>${esc(d.name)} ${d.duty==='Off duty'?'<span class="tag">Off duty</span>':''}</h3>${list(of('job').filter(j=>j.date===date&&j.driver===d.id&&j.status!=='Cancelled').sort(byTime),j=>`<p>${j.time} ${ref(j)}<br><small>${esc(j.dropoff)}, ${j.status}</small></p>`,'No jobs')}</div>`).join('')}<div class="card"><h3>Unassigned</h3>${list(of('job').filter(j=>j.date===date&&!j.driver&&j.status!=='Cancelled').sort(byTime),j=>`<p>${j.time} ${ref(j)}<br><small>${esc(j.dropoff)}, ${j.status}</small></p>`,'No jobs')}</div></div>`,
+ Drivers:()=>directory('Drivers','driver',d=>[d.email,d.duty,of('job').filter(j=>j.driver===d.id&&j.status==='Delivered').length+' delivered']),
+ Vehicles:()=>directory('Vehicles','vehicle',v=>[v.type+' '+(v.plate||''),v.insurance&&'Insurance '+v.insurance,v.service&&'Service '+v.service]),
+ Customers:()=>directory('Customers','customer',c=>[c.email,c.address]),
+ Billing(){
+  const all=of('invoice');
+  const monthly=money(sum(all.filter(i=>i.date.startsWith(day().slice(0,7)))));
+  const outstanding=money(sum(all.filter(i=>!i.paid)));
+  const collected=money(sum(all.filter(i=>i.paid)));
+  const rows=list(all,i=>{
+   const name=esc(get(i.customer)?.name||'No customer');
+   const paid=button('paid',i.paid?'Paid ✓':'Mark paid',i.id,i.paid?'':'pri');
+   return `<div class="card"><b>${money(+i.amount)}</b><p><small>${name}<br>${ref({id:i.job})}, ${i.date}</small></p><div class="acts">${paid}${button('del','Delete',i.id)}</div></div>`;
+  },'Create invoices from delivered jobs.');
+  return `<div class="head"><h1>Billing</h1><button data-act="csv">Export jobs (CSV)</button></div><p>This month ${monthly}, outstanding ${outstanding}, collected ${collected}.</p><div class="grid">${rows}</div>`;
+ },
+ 'My jobs':()=>`<div class="head"><h1>My jobs</h1><button class="pri" data-act="locate">Share my location</button></div><div class="grid">${list(mine().filter(j=>active(j)||j.date===day()).sort(byTime),card,'No jobs assigned to you yet.')}</div>`
+};
+const filter=()=>document.querySelectorAll('.board article').forEach(a=>a.hidden=!a.textContent.toLowerCase().includes(query.toLowerCase()));
+function render(){
+ const pages=user.role==='driver'?['My jobs']:['Overview','Board','Schedule','Drivers','Vehicles','Customers','Billing'];
+ if(!pages.includes(page))page=pages[0];
+ $('nav').innerHTML='<b>LifePilot Dispatch</b>'+pages.map(p=>`<button data-act="go" data-p="${p}" class="${p===page?'on':''}">${p}</button>`).join('')+`${!isStandalone&&(installer||isIOS)?'<button data-act="install">Install app</button>':''}<button data-act="theme">Theme</button><button data-act="role">${user.role==='driver'?'Dispatcher view':'Try driver view'}</button>`;
+ $('main').innerHTML='<small>Demo mode with sample data.</small>'+views[page]();
+ filter();
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.h);t.h=setTimeout(()=>t.hidden=true,5000)}
+const run=async f=>{try{await f()}catch(e){toast(e.message||'Something went wrong. Try again.')}};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;
+ const{act,id,p,k}=b.dataset,it=get(id);
+ if((act==='del'||act==='cancel')&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Confirm?';return}
+ b.disabled=true;
+ run(async()=>{
+  if(act==='go'){page=p;render()}
+  if(act==='new'||act==='edit')edit(k,id);
+  if(act==='close')$('dialog').close();
+  if(act==='del')await remove(id);
+  if(act==='next')await advance(it);
+  if(act==='issue')await driverSave(it,{status:'Issue'});
+  if(act==='reopen')await save(it,{status:it.driver?'Assigned':'New'});
+  if(act==='cancel')await save(it,{status:'Cancelled'});
+  if(act==='invoice'){if(!(it.rate>0))throw Error('Add a rate to this job first.');await save({kind:'invoice',job:id,customer:it.customer,amount:it.rate,date:day(),paid:false})}
+  if(act==='paid')await save(it,{paid:!it.paid});
+  if(act==='locate')await locate();
+  if(act==='csv')exportCsv();
+  if(act==='theme'){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'}
+  if(act==='install'){if(installer){installer.prompt();installer=null;render()}else if(isIOS)toast('In Safari, tap Share, then Add to Home Screen.');else toast('Open your browser menu and choose Install app or Add to Home screen.')}
+  if(act==='role'){user.role=user.role==='driver'?'dispatcher':'driver';render()}
+ }).then(()=>b.disabled=false);
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){query=e.target.value;filter()}});
+document.addEventListener('change',e=>{if(e.target.id==='date'){date=e.target.value||day();render()}});
+document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+async function load(quiet){
+ try{const next=await fetchAll();items=next;render()}catch(e){$('main').innerHTML=`<p>Couldn’t load your data: ${esc(e.message)}</p>`}
+}
+load();
+</script>
+</body>
+</html>
