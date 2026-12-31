@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="LifePilot">
 <meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="icon-192.png">
 <style>
 :root{--bg:#f5f5fb;--card:#fff;--text:#12142e;--muted:#676b8c;--line:#e2e2f0;--grad:linear-gradient(135deg,#5b21b6,#9333ea)}
 [data-theme=dark]{--bg:#090b20;--card:#13163a;--text:#f0f0fa;--muted:#a0a4c8;--line:#2c305e;color-scheme:dark}
@@ -63,7 +64,6 @@ dialog{max-height:calc(100dvh - 32px);overflow-y:auto}
 </head>
 <body>
 <nav></nav><main></main><dialog></dialog><div id="toast" role="alert" hidden></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const SUPABASE_URL='', SUPABASE_KEY='';
 const TABLE='dispatch_items';
